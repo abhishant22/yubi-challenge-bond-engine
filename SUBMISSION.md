@@ -3,7 +3,8 @@
 **Candidate Name:** Abhishant Kumar
 **Institution & Roll Identifier:** [Vellore Institute Of Technology | 23BCE2245]
 **GitHub Repository Link:** https://github.com/abhishant22/yubi-challenge-bond-engine
-**Target Commit Hash:** [SHA]
+**Target Commit Hash:** 
+b3f58ef63d36f189cc16797b0aafcd3fe22f9476
 
 ## 1. Problem Definition
 Build a deterministic engine that turns a bond term sheet plus a market quote into a price or yield, using real conventions: day-counts, cash-flow schedules, accrued interest. It must be exact, fast and safe on bad input. I read "price elasticity" as elasticity of price to yield, −ModifiedDuration × y, reported with duration, convexity and DV01.
