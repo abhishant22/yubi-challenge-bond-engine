@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bond Pricing Engine</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1c2430; --muted:#667085; --line:#e3e7ee; --accent:#1f5eff; --bad:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { padding:20px 28px; background:var(--ink); color:#fff; }
+  header h1 { margin:0; font-size:20px; } header p { margin:4px 0 0; color:#b8c0cc; font-size:13px; }
+  main { display:grid; grid-template-columns:340px 1fr; gap:20px; padding:20px 28px; max-width:1200px; margin:auto; }
+  @media (max-width:900px){ main{grid-template-columns:1fr;} }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px; }
+  h2 { margin:0 0 12px; font-size:15px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 3px; }
+  input, select { width:100%; min-width:0; padding:8px 9px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; }
+  .row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
+  .seg { display:flex; gap:14px; margin-top:12px; font-size:14px; } .seg label { margin:0; color:var(--ink); font-size:14px; display:flex; gap:5px; align-items:center; }
+  .seg input { width:auto; }
+  button { margin-top:16px; width:100%; padding:10px; border:0; border-radius:6px; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  button:hover { filter:brightness(1.08); }
+  #error { display:none; margin-top:12px; padding:10px; border-radius:6px; background:#fdecec; color:var(--bad); font-size:13px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .stat { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .stat .k { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .stat .v { font-size:20px; font-weight:650; margin-top:2px; font-variant-numeric:tabular-nums; }
+  .stat.big .v { color:var(--accent); }
+  .right > .card { margin-bottom:20px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  th, td { padding:6px 8px; text-align:right; border-bottom:1px solid var(--line); font-size:13px; } th:first-child, td:first-child { text-align:left; }
+  th { color:var(--muted); font-weight:600; position:sticky; top:0; background:#fff; }
+  .scroll { max-height:260px; overflow:auto; }
+  #empty { color:var(--muted); }
+  svg text { fill:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Bond Pricing Engine</h1>
+  <p>Exact Decimal arithmetic · multiple day-count conventions · price ⇄ yield · duration, convexity, DV01, elasticity</p>
+</header>
+<main>
+  <form class="card" id="form" autocomplete="off">
+    <h2>Bond term sheet</h2>
+    <div class="row">
+      <div><label for="coupon">Coupon (% p.a.)</label><input id="coupon" type="number" step="any" min="0" value="6.5" required></div>
+      <div><label for="face">Face value</label><input id="face" type="number" step="any" min="0.01" value="100" required></div>
+    </div>
+    <div class="row">
+      <div><label for="issue">Issue date</label><input id="issue" type="date" value="2020-01-15" required></div>
+      <div><label for="maturity">Maturity date</label><input id="maturity" type="date" value="2030-01-15" required></div>
+    </div>
+    <div class="row">
+      <div><label for="freq">Coupons / year</label>
+        <select id="freq"><option value="1">1 (annual)</option><option value="2" selected>2 (semi-annual)</option><option value="4">4 (quarterly)</option><option value="12">12 (monthly)</option></select></div>
+      <div><label for="dc">Day count</label>
+        <select id="dc"><option>30/360 US</option><option>30E/360</option><option>ACT/360</option><option>ACT/365F</option><option>ACT/ACT ISDA</option></select></div>
+    </div>
+    <label for="settle">Settlement date</label><input id="settle" type="date" value="2023-04-03" required>
+
+    <h2 style="margin-top:18px">Market quote</h2>
+    <div class="seg">
+      <label><input type="radio" name="mode" value="ytm" checked> Yield → price</label>
+      <label><input type="radio" name="mode" value="price"> Price → yield</label>
+    </div>
+    <label for="quote" id="quoteLabel">Yield to maturity (%)</label>
+    <input id="quote" type="number" step="any" value="5.25" required>
+    <button type="submit">Calculate</button>
+    <div id="error" role="alert"></div>
+  </form>
+
+  <div class="right">
+    <div class="card" id="resultCard"><p id="empty">Fill in the bond and press <b>Calculate</b>.</p>
+      <div id="results" style="display:none">
+        <h2>Result</h2>
+        <div class="stats" id="mainStats"></div>
+        <h2 style="margin-top:18px">Risk analytics</h2>
+        <div class="stats" id="riskStats"></div>
+      </div>
+    </div>
+    <div class="card" id="chartCard" style="display:none"><h2>Price vs. yield (clean price)</h2><div id="chart"></div></div>
+    <div class="card" id="cfCard" style="display:none"><h2>Remaining cash flows</h2>
+      <div class="scroll"><table><thead><tr><th>Date</th><th>Interest</th><th>Principal</th><th>Total</th></tr></thead><tbody id="cfBody"></tbody></table></div></div>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const stat = (k, v, big) => { const d = document.createElement('div'); d.className = 'stat' + (big ? ' big' : '');
+  d.innerHTML = '<div class="k"></div><div class="v"></div>'; d.children[0].textContent = k; d.children[1].textContent = v; return d; };
+
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => {
+  const ytm = document.querySelector('input[name=mode]:checked').value === 'ytm';
+  $('quoteLabel').textContent = ytm ? 'Yield to maturity (%)' : 'Clean price (per 100 face)';
+  $('quote').value = ytm ? '5.25' : '104.50';
+}));
+
+function drawChart(curve, ytm, price) {
+  const W = 640, H = 300, m = {l:56, r:16, t:12, b:34};
+  const xs = curve.map(p => +p.yield_pct), ys = curve.map(p => +p.clean_price);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const X = v => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r);
+  const Y = v => H - m.b - (v - y0) / (y1 - y0 || 1) * (H - m.t - m.b);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Price versus yield">`;
+  for (let i = 0; i <= 4; i++) { const v = y0 + (y1 - y0) * i / 4, y = Y(v);
+    s += `<line x1="${m.l}" x2="${W-m.r}" y1="${y}" y2="${y}" stroke="#e3e7ee"/><text x="${m.l-6}" y="${y+4}" text-anchor="end">${v.toFixed(1)}</text>`; }
+  for (let i = 0; i <= 6; i++) { const v = x0 + (x1 - x0) * i / 6, x = X(v);
+    s += `<text x="${x}" y="${H-12}" text-anchor="middle">${v.toFixed(1)}%</text>`; }
+  s += `<polyline fill="none" stroke="#1f5eff" stroke-width="2.5" points="${curve.map(p => X(+p.yield_pct) + ',' + Y(+p.clean_price)).join(' ')}"/>`;
+  s += `<circle cx="${X(ytm)}" cy="${Y(price)}" r="6" fill="#c62828"/><text x="${X(ytm)+10}" y="${Y(price)-8}" style="fill:#c62828;font-weight:600">${ytm.toFixed(2)}% → ${price.toFixed(2)}</text></svg>`;
+  $('chart').innerHTML = s;
+}
+
+$('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = $('error'); err.style.display = 'none';
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  const body = { coupon_rate: $('coupon').value, face_value: $('face').value, issue_date: $('issue').value,
+    maturity_date: $('maturity').value, settlement_date: $('settle').value,
+    frequency: +$('freq').value, day_count: $('dc').value };
+  body[mode === 'ytm' ? 'ytm_pct' : 'clean_price'] = $('quote').value;
+  try {
+    const res = await fetch('/api/price', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const data = await res.json();
+    if (!res.ok) { const d = data.detail; throw new Error(typeof d === 'string' ? d : (d || []).map(x => x.msg).join('; ') || 'Request failed'); }
+    $('empty').style.display = 'none'; $('results').style.display = 'block';
+    $('mainStats').replaceChildren(stat('Clean price', (+data.clean_price).toFixed(4), true), stat('Dirty price', (+data.dirty_price).toFixed(4)),
+      stat('Accrued interest', (+data.accrued_interest).toFixed(4)), stat('Yield to maturity', (+data.ytm_pct).toFixed(4) + '%', true));
+    const a = data.analytics;
+    $('riskStats').replaceChildren(stat('Modified duration', (+a.modified_duration).toFixed(4) + ' yrs'), stat('Macaulay duration', (+a.macaulay_duration).toFixed(4) + ' yrs'),
+      stat('Convexity', (+a.convexity).toFixed(3)), stat('DV01 (per 1bp)', (+a.dv01).toFixed(5)), stat('Yield elasticity', (+a.yield_elasticity).toFixed(4)));
+    $('chartCard').style.display = 'block'; drawChart(data.price_curve, +data.ytm_pct, +data.clean_price);
+    $('cfCard').style.display = 'block';
+    $('cfBody').replaceChildren(...data.cash_flows.map(f => { const tr = document.createElement('tr');
+      [f.date, f.interest, f.principal, f.total].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.appendChild(td); }); return tr; }));
+  } catch (ex) { err.textContent = ex.message; err.style.display = 'block'; }
+});
+</script>
+</body>
+</html>
